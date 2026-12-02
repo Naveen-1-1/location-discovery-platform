@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.locks.LockSupport;
 import io.github.resilience4j.timelimiter.TimeLimiter;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.task.VirtualThreadTaskExecutor;
@@ -108,9 +110,26 @@ class DirectionsServiceTest {
 
         engine.route = () -> new Route(60, 80, null);
 
-        assertThat(directions.route(new RouteKey(COMMON, 7, TravelMode.WALK), deadline()).join().route().seconds())
-                .isEqualTo(60);
+        assertThat(routeOnceTheFailureIsDropped().route().seconds()).isEqualTo(60);
         assertThat(engine.calls).hasValue(2);
+    }
+
+    /**
+     * The cache drops a failed load just after its callers see the failure, so a request made straight away can still
+     * get the old failure. Ask again until the cache has let go of it, which never calls the engine.
+     */
+    private DirectionsService.RouteResult routeOnceTheFailureIsDropped() {
+        long giveUpAt = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+        while (true) {
+            try {
+                return directions.route(new RouteKey(COMMON, 7, TravelMode.WALK), deadline()).join();
+            } catch (CompletionException e) {
+                if (!(e.getCause() instanceof GuardedRouting.Refused) || System.nanoTime() > giveUpAt) {
+                    throw e;
+                }
+                LockSupport.parkNanos(Duration.ofMillis(5).toNanos());
+            }
+        }
     }
 
     private static Deadline deadline() {
