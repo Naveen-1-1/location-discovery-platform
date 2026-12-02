@@ -50,10 +50,9 @@ flowchart LR
 
 ## Stack
 
-Java 25 · Spring Boot 4 · PostGIS · React · Terraform · Docker · k6
-
-**AWS (load test):** ECS on Fargate · EC2 · Application Load Balancer · Application Auto Scaling · VPC (private
-subnets, VPC endpoints) · IAM · ECR · S3 · Cloud Map · CloudWatch · Systems Manager
+Java 25 · Spring Boot 4 · PostGIS · React · Terraform · Docker · k6 · AWS ECS on Fargate · EC2 · Application Load
+Balancer · Application Auto Scaling · VPC (private subnets, VPC endpoints) · IAM · ECR · S3 · Cloud Map · CloudWatch ·
+Systems Manager
 
 ## Run it
 
