@@ -1,71 +1,65 @@
 # Location Discovery Platform
 
-Find places around Boston (food, groceries, pharmacies, parks, transit, EV charging and more) ranked by **real
-travel time**, not straight-line distance, with live bike and train availability on the map.
+[![CI](https://github.com/Naveen-1-1/location-discovery-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Naveen-1-1/location-discovery-platform/actions/workflows/ci.yml)
 
-Load-tested on AWS: **1.1M requests in 30 minutes**, autoscaling the search service **5×**, at a **4 ms median**.
+A concurrent location-discovery platform that ranks places by travel time, load-tested on AWS at 1M+ requests while
+autoscaling 5× at a 4 ms median.
+
+<!-- screenshot: added once taken
+<p align="center">
+  <img src="assets/screenshot.jpg" width="760" alt="Map of Cambridge with nearby places ranked by travel time">
+</p>
+<p align="center"><sub>Running locally: places near Harvard Square ranked by walking time, with live bike counts.</sub></p>
+-->
 
 ## Results
-From a load test on a temporary, autoscaled AWS environment (ECS on Fargate, built with Terraform):
 
-| | |
-|---|---|
-| **Soak test** | 1,125,001 requests at 625/s for 30 minutes, 99.8% answered (the rest shed on purpose with a 503) |
-| **Latency** | 4 ms median, 333 ms p99 |
-| **Autoscaling** | search service 2 → 10 copies, routing engine 2 → 6, then back down when the load stopped |
-| **Travel times** | 99.99% of searches got real travel times; the rest fell back to distance instead of failing |
-| **Ceiling** | 900 requests/s sustained, with 5,000 live map viewers on a single server |
+| What | Result | Source |
+|---|---|---|
+| Soak test | **1,125,001 requests in 30 min, 99.8% answered** (the rest shed with a 503) | [soak script](load/k6/L13-soak.js) |
+| Latency | **4 ms median, 333 ms p99** | [soak script](load/k6/L13-soak.js) |
+| Autoscaling | **search service 2 → 10 copies (5×)**, routing engine 2 → 6 | [autoscaling](infra/aws/autoscaling.tf) |
+| Travel times | **99.99% of searches**, the rest fell back to distance instead of failing | [test](services/api/src/test/java/io/github/naveen11/placemap/api/places/NearbyServiceTest.java) |
+| Ceiling | **900 requests/s** with 5,000 live map viewers | [ramp driver](infra/aws/loadgen/drive.py) |
+
+Traffic was generated with k6 from a machine in the same AWS region; address search and the bike feed were stand-ins.
+
+## Why
+
+Map apps sort "nearby" by straight-line distance, which is wrong whenever a river or highway is in the way. Real
+travel times are costly to compute for every result, so the hard part is keeping them fast under heavy load.
 
 ## How it works
+
 ```mermaid
 flowchart LR
-    Web[React map] --> API[api<br/>search and directions]
-    Web --> Live[live-hub<br/>live updates]
-    API --> DB[(PostGIS)]
-    API --> Routing[Valhalla<br/>routing engine]
-    Ingest[ingest<br/>data imports] --> DB
-    Feeds[Bluebikes and<br/>MBTA feeds] --> Live
+  Web[React map] --> API[api] --> DB[(PostGIS)]
+  API --> Routing[Valhalla routing]
+  Ingest[ingest] --> DB
+  Feeds[Bike and train feeds] --> Live[live-hub] --> Web
 ```
 
-- **api:** finds nearby places and ranks them by travel time. Also does name and address search, directions, and
-  "where can I get to in 15 minutes".
-- **ingest:** imports 19 sources (OpenStreetMap, Overture Maps, city and federal open data) and merges records that
-  describe the same place.
-- **live-hub:** streams live bike and train updates to every open map over Server-Sent Events.
+- **Shared lookups:** identical searches in flight share one database and routing call.
+- **Deadlines with a fallback:** every request has a time limit; if routing is slow or down, results come back in
+  distance order instead of failing.
+- **Load shedding:** when the database is saturated, requests get a 503 with a retry time, and each client is rate
+  limited.
+- **Live updates:** bike and train changes stream to every open map over Server-Sent Events; clients that fall
+  behind are dropped.
 
-## Engineering highlights
-- **Fast search under load:** identical searches share one in-flight lookup, every request has a deadline, and when
-  the routing engine is slow or down the answer degrades to distance instead of failing.
-- **Autoscaled cloud environment:** private networking, least-privilege IAM, and autoscaling on CPU and requests per
-  copy, all in Terraform. Services scale to zero on their own when a test ends.
-- **Proven, not assumed:** load, spike and soak tests with k6, `kill -9` crash tests on the importer, and injected
-  failures (slow database, killed routing engine), wired into GitHub Actions.
+## Stack
 
-## Tech stack
-- **Backend:** Java 25, Spring Boot 4, Spring Batch, Resilience4j, virtual threads
-- **Data:** PostgreSQL + PostGIS, H3, DuckDB, Valhalla, OpenStreetMap, Overture Maps
-- **Frontend:** TypeScript, React, MapLibre GL
-- **Infra and testing:** AWS (ECS Fargate, ALB, autoscaling, IAM, VPC), Terraform, Docker, GitHub Actions, k6,
-  OpenTelemetry, Prometheus, Grafana, Testcontainers, JCStress
+Java 25 · Spring Boot 4 · PostGIS · React · AWS (ECS Fargate) · Terraform · Docker · k6
 
-<details>
-<summary><b>Run it locally</b></summary>
-
-Needs JDK 25, Node, and Docker. Copy `.env.example` to `.env` and fill in the database (Neon) and routing
-(openrouteservice) keys.
+## Run it
 
 ```bash
-tools/dev.sh migrate && tools/dev.sh tiles   # database tables and the map file
-tools/dev.sh ingest-once overture_places     # import places (more sources: data/sources.yaml)
-tools/dev.sh api                             # http://localhost:8080
-tools/dev.sh web                             # http://localhost:5173  ← open this
-./mvnw verify                                # tests
+tools/dev.sh api    # start the api (needs .env: copy .env.example)
+tools/dev.sh web    # open http://localhost:5173
 ```
 
-Every command, including the load tests (`tools/dev.sh load`), is listed at the top of `tools/dev.sh`. The AWS
-environment is in `infra/aws/` (`up.sh`, `run.sh`, `down.sh`).
-</details>
+`tools/dev.sh` with no arguments lists everything else.
 
-## Licence
-Code: MIT ([LICENSE](LICENSE)). Place data: ODbL 1.0, with attribution to OpenStreetMap contributors, Overture Maps
-Foundation and each official source (see [data/licences](data/licences)).
+## License
+
+Code: [MIT](LICENSE). Place data: ODbL 1.0, see [data/licences](data/licences).
