@@ -40,6 +40,5 @@ frontend/public/tiles/
 __pycache__/
 *.pyc
 
-# Project docs and the Phase 0 spike are kept locally, not in git
+# Project docs are kept locally, not in git
 /docs/
-/spikes/
