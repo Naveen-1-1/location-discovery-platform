@@ -22,7 +22,8 @@ autoscaling 5× at a 4 ms median.
 | Travel times | **99.99% of searches**, the rest fell back to distance instead of failing | [test](services/api/src/test/java/io/github/naveen11/placemap/api/places/NearbyServiceTest.java) |
 | Ceiling | **900 requests/s** with 5,000 live map viewers | [ramp driver](infra/aws/loadgen/drive.py) |
 
-Traffic was generated with k6 from a machine in the same AWS region; address search and the bike feed were stand-ins.
+Services ran on ECS Fargate behind an Application Load Balancer; traffic came from k6 on an EC2 machine in the same
+region. Address search and the bike feed were stand-ins.
 
 ## Why
 
@@ -49,7 +50,10 @@ flowchart LR
 
 ## Stack
 
-Java 25 · Spring Boot 4 · PostGIS · React · AWS (ECS Fargate) · Terraform · Docker · k6
+Java 25 · Spring Boot 4 · PostGIS · React · Terraform · Docker · k6
+
+**AWS (load test):** ECS on Fargate · EC2 · Application Load Balancer · Application Auto Scaling · VPC (private
+subnets, VPC endpoints) · IAM · ECR · S3 · Cloud Map · CloudWatch · Systems Manager
 
 ## Run it
 
